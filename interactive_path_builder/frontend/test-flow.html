@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <h2>API Test</h2>
+  <pre id="output"></pre>
+  <script>
+    const out = document.getElementById('output');
+    async function test() {
+      try {
+        let r = await fetch('/api/projects/1/graph');
+        let d = await r.json();
+        out.textContent = `Graph: ${d.nodes.length} nodes, ${d.edges.length} edges\n`;
+
+        r = await fetch('/api/projects/1/paths/path_000061/rounds');
+        d = await r.json();
+        out.textContent += `Rounds: ${d.length}, last round bam=${d[d.length-1].bam !== null}\n`;
+
+        r = await fetch('/api/projects/1/paths/path_000061/rounds/33/candidates?sort_by=score&order=desc');
+        d = await r.json();
+        out.textContent += `Candidates: ${d.length}, top score=${d[0].score}\n`;
+
+        const topId = d[0].id;
+        r = await fetch(`/api/projects/1/paths/path_000061/rounds/33/preview-stitch/${topId}`);
+        d = await r.json();
+        out.textContent += `Stitch: new_ref=${(d.new_ref_len/1000).toFixed(0)}kb, overlap=${d.overlap_len}bp\n`;
+
+        out.textContent += '\n✅ ALL API TESTS PASSED';
+      } catch(e) {
+        out.textContent = '❌ Error: ' + e.message;
+      }
+    }
+    test();
+  </script>
+</body>
+</html>

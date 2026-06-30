@@ -1,0 +1,30 @@
+# Large data files
+*.tar.gz
+*.fastq.gz
+*.fastq
+
+# Database
+*.db
+
+# Python
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+dist/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Extracted data
+roundtree_data/
+full_auto_forward/
+
+# Temp
+interactive_runs/

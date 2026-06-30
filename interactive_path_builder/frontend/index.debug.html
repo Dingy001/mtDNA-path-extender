@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>mtDNA Path Extender - Debug Mode</title>
+  <style>
+    body { font-family: sans-serif; margin: 0; padding: 20px; background: #f5f5f5; }
+    h1 { font-size: 18px; color: #1976D2; }
+    .panel { background: #fff; border-radius: 6px; padding: 12px; margin-bottom: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    button { padding: 4px 10px; font-size: 11px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; margin: 2px; }
+    button:hover { background: #E3F2FD; }
+    button.active { background: #1976D2; color: #fff; border-color: #1976D2; }
+    pre { font-size: 11px; background: #fafafa; padding: 8px; border-radius: 4px; max-height: 200px; overflow: auto; }
+    table { font-size: 11px; border-collapse: collapse; width: 100%; }
+    th, td { padding: 3px 6px; text-align: right; border-bottom: 1px solid #f0f0f0; }
+    th { background: #fafafa; position: sticky; top: 0; }
+    .error { color: #D32F2F; background: #FFEBEE; padding: 8px; border-radius: 4px; }
+    #log { font-size: 11px; font-family: monospace; color: #666; max-height: 100px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>🔬 mtDNA Path Extender - Debug Mode</h1>
+  <div id="log"></div>
+  <div id="error" class="error" style="display:none"></div>
+
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+    <!-- Panel 1: Path List -->
+    <div class="panel" style="grid-column: 1 / -1;">
+      <div style="font-size:11px;font-weight:700;color:#666;margin-bottom:8px;">PATH LIST</div>
+      <div id="path-list">Loading paths...</div>
+    </div>
+
+    <!-- Panel 2: Rounds -->
+    <div class="panel">
+      <div style="font-size:11px;font-weight:700;color:#666;margin-bottom:8px;">ROUNDS</div>
+      <div id="round-list">Select a path</div>
+    </div>
+
+    <!-- Panel 3: Log / State -->
+    <div class="panel">
+      <div style="font-size:11px;font-weight:700;color:#666;margin-bottom:8px;">STATE</div>
+      <pre id="state-display">{}</pre>
+    </div>
+
+    <!-- Panel 4: Candidates -->
+    <div class="panel" style="grid-column: 1 / -1;">
+      <div style="font-size:11px;font-weight:700;color:#666;margin-bottom:8px;">CANDIDATES</div>
+      <div id="candidates">None selected</div>
+    </div>
+  </div>
+
+  <script>
+    const BASE = '/api';
+    let state = { pathId: null, roundNo: null, rounds: [] };
+
+    function log(msg) {
+      const el = document.getElementById('log');
+      el.textContent += new Date().toLocaleTimeString() + ' ' + msg + '\n';
+      el.scrollTop = el.scrollHeight;
+      console.log(msg);
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('error');
+      el.textContent = 'ERROR: ' + msg;
+      el.style.display = 'block';
+      log('❌ ' + msg);
+    }
+
+    function updateStateDisplay() {
+      document.getElementById('state-display').textContent = JSON.stringify(state, null, 2);
+    }
+
+    // Load paths
+    log('Loading graph...');
+    fetch(BASE + '/projects/1/graph')
+      .then(r => r.json())
+      .then(data => {
+        log(`Loaded ${data.nodes.length} paths, ${data.edges.length} edges`);
+        const list = document.getElementById('path-list');
+        list.innerHTML = data.nodes.slice(0, 30).map(n =>
+          `<button class="path-btn" data-id="${n.id}">${n.id}</button>`
+        ).join('') + (data.nodes.length > 30 ? ` <span style="font-size:11px;color:#999">+${data.nodes.length - 30}</span>` : '');
+
+        // Add click handlers
+        document.querySelectorAll('.path-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const pathId = btn.dataset.id;
+            log(`Clicked: ${pathId}`);
+            handlePathClick(pathId);
+          });
+        });
+      })
+      .catch(e => showError('Failed to load graph: ' + e.message));
+
+    async function handlePathClick(pathId) {
+      try {
+        // Update active button styling
+        document.querySelectorAll('.path-btn').forEach(b => b.classList.remove('active'));
+        document.querySelector(`.path-btn[data-id="${pathId}"]`)?.classList.add('active');
+
+        state.pathId = pathId;
+        updateStateDisplay();
+
+        // Load path info and rounds
+        log(`Loading path ${pathId}...`);
+        const [info, rounds] = await Promise.all([
+          fetch(BASE + '/projects/1/paths/' + pathId).then(r => r.json()),
+          fetch(BASE + '/projects/1/paths/' + pathId + '/rounds').then(r => r.json()),
+        ]);
+
+        state.rounds = rounds;
+        log(`Loaded ${rounds.length} rounds, status=${info.status}`);
+
+        // Show rounds
+        const roundList = document.getElementById('round-list');
+        roundList.innerHTML = rounds.map(r =>
+          `<button class="round-btn" data-round="${r.round_no}">${r.round_no}${r.has_clip_summary ? ' ⚠' : ''}</button>`
+        ).join('');
+
+        document.querySelectorAll('.round-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const roundNo = parseInt(btn.dataset.round);
+            handleRoundClick(pathId, roundNo);
+          });
+        });
+
+        // Auto-select last round
+        if (rounds.length > 0) {
+          handleRoundClick(pathId, rounds[rounds.length - 1].round_no);
+        }
+
+        updateStateDisplay();
+      } catch(e) {
+        showError('Path click error: ' + e.message);
+      }
+    }
+
+    async function handleRoundClick(pathId, roundNo) {
+      try {
+        document.querySelectorAll('.round-btn').forEach(b => b.classList.remove('active'));
+        document.querySelector(`.round-btn[data-round="${roundNo}"]`)?.classList.add('active');
+
+        state.roundNo = roundNo;
+        log(`Loading round ${roundNo}...`);
+        updateStateDisplay();
+
+        const [detail, candidates] = await Promise.all([
+          fetch(BASE + '/projects/1/paths/' + pathId + '/rounds/' + roundNo).then(r => r.json()),
+          fetch(BASE + '/projects/1/paths/' + pathId + '/rounds/' + roundNo + '/candidates?sort_by=score&order=desc').then(r => r.json()),
+        ]);
+
+        log(`Round ${roundNo}: BAM=${detail.bam ? 'yes' : 'no'}, ${candidates.length} candidates`);
+
+        const candidatesEl = document.getElementById('candidates');
+        if (candidates.length === 0) {
+          candidatesEl.innerHTML = '<div style="color:#666;padding:8px">No candidates</div>';
+        } else {
+          let html = '<table><thead><tr><th>Score</th><th>Read ID</th><th>Tail</th><th>Identity</th><th>Aln</th><th>MAPQ</th></tr></thead><tbody>';
+          candidates.slice(0, 20).forEach(c => {
+            html += `<tr style="cursor:pointer" onclick="previewStitch(${c.id})">
+              <td>${c.score?.toFixed(1)}</td>
+              <td style="font-family:monospace">${c.read_id}</td>
+              <td>${c.tail_len}</td>
+              <td>${(c.identity * 100).toFixed(1)}%</td>
+              <td>${c.aln_len}</td>
+              <td>${c.mapq}</td>
+            </tr>`;
+          });
+          html += '</tbody></table>';
+          candidatesEl.innerHTML = html;
+        }
+      } catch(e) {
+        showError('Round click error: ' + e.message);
+      }
+    }
+
+    window.previewStitch = async function(candidateId) {
+      if (!state.pathId || state.roundNo == null) return;
+      try {
+        const preview = await fetch(BASE + '/projects/1/paths/' + state.pathId + '/rounds/' + state.roundNo + '/preview-stitch/' + candidateId).then(r => r.json());
+        log(`Stitch: new_ref=${(preview.new_ref_len/1000).toFixed(0)}kb, overlap=${preview.overlap_len}bp, tail=${preview.new_tail_len}bp`);
+      } catch(e) {
+        showError('Stitch error: ' + e.message);
+      }
+    };
+
+    log('Debug page loaded. Ready to test.');
+  </script>
+</body>
+</html>
